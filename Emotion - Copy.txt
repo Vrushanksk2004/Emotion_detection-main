@@ -1,0 +1,258 @@
+import re
+import streamlit as st
+import pyttsx3
+import cv2
+from deepface import DeepFace
+import numpy as np
+from PIL import Image
+
+import speech_recognition as sr
+
+
+# Function for Speech to Text conversion
+def speech_to_text():
+    r = sr.Recognizer()
+    with sr.Microphone() as source:
+        st.write("Listening for your voice...")
+        r.adjust_for_ambient_noise(source)
+        audio = r.listen(source)
+    try:
+        st.write("You said: " + r.recognize_google(audio))
+        return r.recognize_google(audio)
+    except sr.UnknownValueError:
+        st.write("Sorry, I could not understand your speech.")
+        return ""
+    except sr.RequestError:
+        st.write("Could not request results from Google Speech Recognition service.")
+        return ""
+
+
+# Function for Text-to-Speech response
+def text_to_speech(response):
+    engine = pyttsx3.init()
+    engine.say(response)
+    engine.runAndWait()
+
+
+# Function to analyze mood from text input
+def analyze_mood(user_input):
+    # Preprocess the text
+    user_input = user_input.lower()
+
+    # Tokenize the text
+    tokens = re.findall(r'\b\w+\b', user_input)
+
+    # Expanded list of sentiment-related words
+    happy_words = ['happy', 'joy', 'love', 'grateful', 'cheerful', 'excited', 'blessed', 'content', 'elated']
+    sad_words = ['sad', 'unhappy', 'mourn', 'cry', 'tears', 'disappointed', 'hurt', 'lonely', 'despair', 'down']
+    anxious_words = ['anxious', 'worried', 'concerned', 'nervous', 'stressed', 'overwhelmed', 'uneasy', 'fearful']
+    surprised_words = ['surprised', 'shocked', 'amazed', 'astounded', 'wow', 'unexpected', 'unbelievable']
+    angry_words = ['angry', 'mad', 'furious', 'irritated', 'enraged', 'frustrated', 'rage']
+
+    happy_count = sum(1 for token in tokens if token in happy_words)
+    sad_count = sum(1 for token in tokens if token in sad_words)
+    anxious_count = sum(1 for token in tokens if token in anxious_words)
+    surprised_count = sum(1 for token in tokens if token in surprised_words)
+    angry_count = sum(1 for token in tokens if token in angry_words)
+
+    # Determine sentiment based on counts of the related words
+    sentiment_counts = {
+        'Happy': happy_count,
+        'Sad': sad_count,
+        'Anxious': anxious_count,
+        'Surprised': surprised_count,
+        'Angry': angry_count
+    }
+
+    # Get the sentiment with the highest count
+    mood = max(sentiment_counts, key=sentiment_counts.get)
+
+    if sentiment_counts[mood] == 0:
+        mood = 'Neutral'
+
+    return mood
+
+
+# Function to analyze mood from uploaded image
+def analyze_uploaded_image(image):
+    try:
+        # Using DeepFace for emotion analysis
+        result = DeepFace.analyze(image, actions=['emotion'], enforce_detection=False)
+        dominant_emotion = result[0]["dominant_emotion"]
+
+        # Display the detected emotion
+        st.write(f"Detected emotion: {dominant_emotion}")
+
+        # Provide AI voice feedback
+        text_to_speech(f"The detected emotion is {dominant_emotion}.")
+        return dominant_emotion
+    except Exception as e:
+        st.error(f"Error analyzing image: {e}")
+        return "Error in face analysis"
+
+
+# Function to convert image to black and white (grayscale)
+def convert_to_black_and_white(frame):
+    gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+    return gray
+
+
+# Function to analyze mood from webcam (captures one frame)
+def analyze_image_from_camera():
+    cap = cv2.VideoCapture(0)  # Start video capture from webcam
+
+    st.write("Click to capture a single frame for mood analysis.")
+
+    # Capture a single frame when the button is clicked
+    ret, frame = cap.read()
+    if not ret:
+        st.error("Failed to capture image from webcam.")
+        cap.release()
+        return
+
+    # Convert the captured frame to black and white
+    frame_bw = convert_to_black_and_white(frame)
+
+    # Convert the frame to RGB (DeepFace requires RGB format)
+    rgb_frame = cv2.cvtColor(frame_bw, cv2.COLOR_GRAY2RGB)
+
+    # Using DeepFace to analyze emotion
+    try:
+        result = DeepFace.analyze(rgb_frame, actions=['emotion'], enforce_detection=True)
+        dominant_emotion = result[0]["dominant_emotion"]
+
+        # Display the captured black and white image
+        image = Image.fromarray(frame_bw)
+        st.image(image, caption="Captured Black & White Image for Emotion Detection", use_container_width=True)
+
+        # Display emotion on the image
+        st.write(f"Detected emotion: {dominant_emotion}")
+
+        # Provide AI voice feedback based on emotion
+        text_to_speech(f"The detected emotion is {dominant_emotion}.")
+
+    except Exception as e:
+        st.error(f"Error analyzing image: {e}")
+    finally:
+        cap.release()
+
+
+# Main function to control the UI and user interaction
+def main():
+    # Add custom CSS and animations for the app
+    st.markdown("""
+        <style>
+            body {
+                background-color: #f0f8ff;
+                font-family: 'Arial', sans-serif;
+                margin: 0;
+                padding: 0;
+                display: flex;
+                justify-content: center;
+                align-items: center;
+                height: 100vh;
+                animation: fadeInBackground 3s ease-in-out;
+            }
+            h1 {
+                color: #4CAF50;
+                font-size: 2.5rem;
+                text-align: center;
+                animation: fadeIn 2s ease-in-out;
+            }
+            .content {
+                background-color: white;
+                border-radius: 15px;
+                box-shadow: 0 4px 8px rgba(0, 0, 0, 0.1);
+                padding: 2rem;
+                width: 70%;
+                animation: slideIn 1.5s ease-in-out;
+            }
+            .button {
+                background-color: #4CAF50;
+                border: none;
+                color: white;
+                padding: 10px 20px;
+                font-size: 1rem;
+                border-radius: 5px;
+                cursor: pointer;
+                animation: pulse 2s infinite;
+            }
+            .button:hover {
+                background-color: #45a049;
+            }
+            .result {
+                padding: 1rem;
+                background-color: #f9f9f9;
+                margin-top: 1rem;
+                border-radius: 10px;
+                box-shadow: 0 2px 6px rgba(0, 0, 0, 0.1);
+                animation: fadeInResult 2s ease-in-out;
+            }
+            @keyframes fadeIn {
+                0% { opacity: 0; }
+                100% { opacity: 1; }
+            }
+            @keyframes fadeInBackground {
+                0% { background-color: #f0f8ff; }
+                100% { background-color: #d0eaff; }
+            }
+            @keyframes slideIn {
+                0% { transform: translateX(100%); }
+                100% { transform: translateX(0); }
+            }
+            @keyframes pulse {
+                0% { transform: scale(1); }
+                50% { transform: scale(1.1); }
+                100% { transform: scale(1); }
+            }
+            @keyframes fadeInResult {
+                0% { opacity: 0; }
+                100% { opacity: 1; }
+            }
+        </style>
+    """, unsafe_allow_html=True)
+
+    # Title and introduction
+    st.title("Your Emotional Assistant AI")
+
+    # Radio button to select how to analyze mood
+    selected_option = st.radio(
+        "Select how you'd like to analyze your mood:",
+        ["Analyze Mood from Text", "Analyze Mood from Voice", "Analyze Mood from Webcam",
+         "Analyze Mood from Image Upload"]
+    )
+
+    if selected_option == "Analyze Mood from Text":
+        user_input = st.text_area("Enter your thoughts or feelings for the day:", key="user_input", height=150)
+        if st.button("Analyze Mood from Text"):
+            if user_input:
+                mood_analysis = analyze_mood(user_input)
+                st.markdown(f"*Mood Analysis from Text:* {mood_analysis}")
+                text_to_speech(mood_analysis)
+            else:
+                st.error("Please enter some text for analysis.")
+
+    elif selected_option == "Analyze Mood from Voice":
+        st.write("Click below to start voice analysis.")
+        if st.button("Start Voice Analysis"):
+            voice_input = speech_to_text()
+            if voice_input:
+                mood_analysis = analyze_mood(voice_input)
+                st.markdown(f"*Mood Analysis from Voice:* {mood_analysis}")
+                text_to_speech(mood_analysis)
+
+    elif selected_option == "Analyze Mood from Webcam":
+        st.write("The webcam will analyze your emotion from a single frame.")
+        if st.button("Capture and Analyze Webcam Image"):
+            analyze_image_from_camera()
+
+    elif selected_option == "Analyze Mood from Image Upload":
+        uploaded_image = st.file_uploader("Upload an Image to Detect Emotion", type=["jpg", "jpeg", "png"])
+        if uploaded_image is not None:
+            image = Image.open(uploaded_image)
+            st.image(image, caption="Uploaded Image", use_container_width=True)
+            analyze_uploaded_image(np.array(image))
+
+
+if _name_ == "_main_":
+    main()
